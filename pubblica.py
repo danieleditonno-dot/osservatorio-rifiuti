@@ -62,18 +62,17 @@ def main():
     conf = json.loads((QUI / "configurazione.json").read_text(encoding="utf-8"))
     prog = o.Programma()
     a = prog.archivio
-    principali = [c for c in conf["principali"] if c in o.LUOGHI][: o.MASSIMO_PRINCIPALI]
-    ignoti = [c for c in conf["principali"] + conf.get("altri_comuni", []) if c not in o.LUOGHI]
+    ignoti = [c for c in conf.get("principali", []) + conf.get("altri_comuni", []) if c not in o.LUOGHI]
     if ignoti:
         print("Comuni non riconosciuti, controlla come sono scritti:", ", ".join(ignoti))
-    comuni = sorted(set(principali) | {c for c, l in o.LUOGHI.items() if l["prov"] in conf["province_intere"] or c in conf.get("altri_comuni", [])})
-    fonti = o.FONTI_INIZIALI + conf.get("altre_fonti", [])
-    if (a.comuni, a.principali, a.parole) != (comuni, principali, conf["parole"]):
-        a.scrivi("comuni", comuni)
-        a.scrivi("principali", principali)
-        a.scrivi("parole", conf["parole"])
+    scelte = o.leggi_configurazione(conf)
+    for k, v in scelte.items():
+        a.scrivi(k, v)
+    # cambiate le regole o il programma: si rivede tutto l'archivio
+    firma = o.VERSIONE + o.firma(scelte)
+    if a.leggi("firma") != firma:
         a.riclassifica()
-    a.scrivi("fonti", fonti)
+        a.scrivi("firma", firma)
     giorni, ultimo = int(conf.get("giorni", 30)), a.leggi("ultimo")
     lavoro = o.Aggiornamento(a, min(giorni, (o.adesso() - ultimo["fine"]) // 86400 + 2) if ultimo else giorni)
     lavoro.run()
@@ -98,8 +97,8 @@ def main():
     scrivi = lambda nome, d: (sito / nome).write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     scrivi("geo.json", {**o.GEO, "temi": o.TEMI})
     esiti = {n: {"n": e["n"], "ok": e["ok"], "ko": e["ko"], "errore": e["errore"]} for n, e in lavoro.esiti.items()}
-    scrivi("dati.json", {"ora": o.adesso(), "inizio": lavoro.inizio, "giorni": giorni, "comuni": comuni, "principali": principali,
-                         "parole": conf["parole"], "esiti": esiti, "articoli": articoli})
+    scrivi("dati.json", {"ora": o.adesso(), "inizio": lavoro.inizio, "giorni": giorni, "comuni": scelte["comuni"], "principali": scelte["principali"], "configurazione": conf,
+                         "parole": scelte["parole"], "esiti": esiti, "articoli": articoli})
     a.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     a.db.close()
     print(f"App pronta con {len(articoli)} notizie.")
